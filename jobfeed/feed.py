@@ -8,7 +8,7 @@ def load(path="data/jobs.json"):
         return json.load(f)
 
 def normalize_city(city):
-    c = city.strip()
+    c = " ".join(city.casefold().split())
     return CITY_ALIASES.get(c, c.title())
 
 def min_years(experience):
@@ -17,7 +17,7 @@ def min_years(experience):
     if "fresher" in e or "intern" in e:
         return 0
     nums = re.findall(r"\d+", e)
-    return int(nums[-1]) if nums else None
+    return min(map(int, nums), default=None)
 
 def is_fresher(job):
     """A post is for freshers if it accepts 0 or 1 years."""
@@ -28,7 +28,11 @@ def dedupe(jobs):
     """Remove the same post listed twice (same company + title + city)."""
     seen, out = set(), []
     for j in jobs:
-        k = (j["company"], j["title"], j["city"])
+        k = (
+            " ".join(j["company"].casefold().split()),
+            " ".join(j["title"].casefold().split()),
+            normalize_city(j["city"]),
+        )
         if k not in seen:
             seen.add(k)
             out.append(j)
@@ -36,3 +40,17 @@ def dedupe(jobs):
 
 def fresher_feed(jobs):
     return [dict(j, city=normalize_city(j["city"])) for j in dedupe(jobs) if is_fresher(j)]
+
+def search(jobs, city=None, role_contains=None, fresher_only=True):
+    """Return matching listings with canonical cities, newest first."""
+    target_city = normalize_city(city) if city else None
+    query = (role_contains or "").strip().casefold()
+    listings = fresher_feed(jobs) if fresher_only else (
+        dict(j, city=normalize_city(j["city"])) for j in dedupe(jobs)
+    )
+    matches = [
+        j for j in listings
+        if (not target_city or j["city"] == target_city)
+        and query in j["title"].casefold()
+    ]
+    return sorted(matches, key=lambda j: j["posted_on"], reverse=True)
